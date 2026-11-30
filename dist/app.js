@@ -17,7 +17,7 @@ function change(mutator,message) {
 }
 const titles={all:'すべてのタスク',today:'今日やること',upcoming:'今後の予定',completed:'完了したタスク'};
 function currentTitle() { return titles[view] || data.projects.find(p=>p.id===view.slice(8))?.name || 'タスク'; }
-function closeSidebar() { $('#sidebar').classList.remove('open');$('#sidebar-shade').hidden=true; }
+function closeSidebar() { $('#sidebar').classList.remove('open');$('#sidebar-shade').hidden=true;$('#menu').setAttribute('aria-expanded','false');document.body.classList.remove('menu-open'); }
 function switchView(next) {view=next;status=next==='completed'?'all':'active';$('#search').value='';closeSidebar();render();}
 function dueLabel(due) {
   if(due===dayKey())return '今日';if(due===offsetDay(1))return '明日';if(due===offsetDay(-1))return '昨日';
@@ -25,6 +25,7 @@ function dueLabel(due) {
 }
 function render() {
   if(view.startsWith('project:')&&!data.projects.some(p=>p.id===view.slice(8)))view='all';
+  $('[data-mobile-view]').forEach(button=>{if(button.dataset.mobileView===view)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
   const today=dayKey(),active=data.tasks.filter(t=>!t.done),todayTasks=data.tasks.filter(t=>t.due===today),doneToday=todayTasks.filter(t=>t.done).length;
   $('#today-date').textContent=new Intl.DateTimeFormat('ja-JP',{month:'long',day:'numeric',weekday:'short'}).format(new Date());
   $('#page-title').replaceChildren(document.createTextNode(currentTitle()));const dot=document.createElement('span');dot.className='title-dot';dot.textContent='.';$('#page-title').append(dot);
@@ -84,8 +85,23 @@ $('#export').addEventListener('click',()=>{let payload=JSON.stringify(data,null,
 $('#import').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{if(file.size>5*1024*1024)throw new Error('5MB以下のバックアップを選んでください。');const incoming=JSON.parse(await file.text());const merged=mergeData(data,incoming);if(corruptedStorage)corruptedStorage=false;change(()=>{data=merged;},'バックアップを読み込みました');}catch(error){notify(error instanceof SyntaxError?'JSONファイルを読み込めませんでした。':error.message);}finally{e.target.value='';}});
 $('#clear-completed').addEventListener('click',()=>{if(!data.tasks.some(t=>t.done)){notify('完了したタスクはありません');return;}change(()=>{data.tasks=data.tasks.filter(t=>!t.done);},'完了したタスクを削除しました');});
 $('#undo').addEventListener('click',()=>{const action=undoAction;undoAction=null;if(action)action();$('#toast').hidden=true;});
-$('#menu').addEventListener('click',()=>{$('#sidebar').classList.toggle('open');$('#sidebar-shade').hidden=!$('#sidebar').classList.contains('open');});$('#sidebar-shade').addEventListener('click',closeSidebar);
+$('#menu').addEventListener('click',()=>{const open=!$('#sidebar').classList.contains('open');$('#sidebar').classList.toggle('open',open);$('#sidebar-shade').hidden=!open;$('#menu').setAttribute('aria-expanded',String(open));document.body.classList.toggle('menu-open',open);if(open)$('#navigation button').focus();});
+$('[data-mobile-view]').forEach(button=>button.addEventListener('click',()=>switchView(button.dataset.mobileView)));
+$('#sidebar-shade').addEventListener('click',()=>$('#menu').focus());$('#sidebar-shade').addEventListener('click',closeSidebar);
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSidebar();if(e.key==='/'&&!e.ctrlKey&&!e.metaKey&&!['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)&&!$('dialog[open]')){e.preventDefault();$('#search').focus();}});
 window.addEventListener('storage',e=>{if(e.key!==STORAGE_KEY)return;try{data=e.newValue===null?{version:1,projects:[],tasks:[]}:normalizeData(JSON.parse(e.newValue));corruptedStorage=false;render();}catch{notify('別のタブのデータを読み込めませんでした。');}});
+// Keep editing sheets above the on-screen keyboard without preventing page zoom.
+function syncVisualViewport() {
+  const viewport=window.visualViewport;
+  if(!viewport || viewport.scale>1.05)return;
+  document.documentElement.style.setProperty('--visual-height',viewport.height+'px');
+  const inset=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);
+  document.documentElement.style.setProperty('--keyboard-inset',inset+'px');
+  document.body.classList.toggle('keyboard-open',inset>120);
+}
+window.visualViewport?.addEventListener('resize',syncVisualViewport);
+window.visualViewport?.addEventListener('scroll',syncVisualViewport);
+window.addEventListener('resize',syncVisualViewport);
+syncVisualViewport();
 let lastDay=dayKey();setInterval(()=>{if(lastDay!==dayKey()){lastDay=dayKey();render();}},30000);
 render();if(storageFailure){$('#save-status').textContent='保存データを確認してください';notify(corruptedStorage?'保存データを読み込めませんでした。既存データは変更していません。':'このブラウザに保存できません。バックアップをご利用ください。');}else persist();
